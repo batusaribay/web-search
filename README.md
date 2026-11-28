@@ -72,14 +72,17 @@ web-search --backend obscura --stealth "site blocked plain clients"
 
 ## Notes
 
-`auto` tries DuckDuckGo, then Brave when `BRAVE_API_KEY` is set, then SearXNG,
-then Bing. The obscura backend supports DuckDuckGo and Bing. The last result
-list is cached at `$XDG_CACHE_HOME/web-search/last.json`, which lets
-`web-search -r 2` reopen a previous result.
+`auto` tries DuckDuckGo, then Brave when `BRAVE_API_KEY` is set, then SearXNG
+when `--searx-url` or `SEARX_URL` is set, then Bing. The obscura backend
+supports DuckDuckGo and Bing. The last result list is cached at
+`$XDG_CACHE_HOME/web-search/last.json`, which lets `web-search -r 2` reopen a
+previous result.
 
 ## Config
 
-Optional. Reads `~/.config/web-search/config.toml` if present. Flags override the file; defaults apply otherwise.
+Optional. Reads `~/.config/web-search/config.toml` if present, or
+`%APPDATA%\web-search\config.toml` on Windows. Flags override the file;
+defaults apply otherwise.
 
 ```toml
 limit = 10
@@ -90,7 +93,7 @@ timeout = 15
 # searx_url = "https://searx.example.com"
 ```
 
-## Install
+## Installation
 
 **Requirements:** Rust 1.88+ and `git`. The `obscura` backend additionally needs
 the Obscura binary on `PATH`.

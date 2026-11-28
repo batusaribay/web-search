@@ -13,8 +13,6 @@ use crate::browser;
 use crate::cache;
 use crate::http;
 
-const SEARX_INSTANCES: [&str; 1] = ["https://search.lumy.live"];
-
 static RESULT: LazyLock<Selector> =
     LazyLock::new(|| Selector::parse("div.result").expect("valid result selector"));
 static RESULT_LINK: LazyLock<Selector> =
@@ -99,17 +97,24 @@ pub struct Options {
 }
 
 pub fn search(engine: Engine, query: &str, options: &Options) -> Result<Vec<Hit>, String> {
-    if options.backend == Backend::Obscura {
-        return browser::search(engine, query, options);
-    }
+    let mut hits = if options.backend == Backend::Obscura {
+        browser::search(engine, query, options)?
+    } else {
+        match engine {
+            Engine::Auto => search_auto(query, options),
+            Engine::Bing => bing(query, options),
+            Engine::DuckDuckGo => duckduckgo(query, options),
+            Engine::Searx => searx(query, options),
+            Engine::Brave => brave(query, options),
+        }?
+    };
+    hits.retain(|hit| is_http_url(&hit.url));
+    Ok(hits)
+}
 
-    match engine {
-        Engine::Auto => search_auto(query, options),
-        Engine::Bing => bing(query, options),
-        Engine::DuckDuckGo => duckduckgo(query, options),
-        Engine::Searx => searx(query, options),
-        Engine::Brave => brave(query, options),
-    }
+fn is_http_url(value: &str) -> bool {
+    url::Url::parse(value)
+        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
 }
 
 fn brave_configured() -> bool {
@@ -125,7 +130,9 @@ fn search_auto(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     if brave_configured() {
         engines.push(Engine::Brave);
     }
-    engines.push(Engine::Searx);
+    if searx_configured(options) {
+        engines.push(Engine::Searx);
+    }
     engines.push(Engine::Bing);
 
     for engine in engines {
@@ -528,33 +535,29 @@ pub(crate) fn keep_relevant(query: &str, hits: Vec<Hit>) -> Vec<Hit> {
         .collect()
 }
 
+fn searx_configured(options: &Options) -> bool {
+    options
+        .searx_url
+        .as_ref()
+        .is_some_and(|url| !url.trim().is_empty())
+        || env::var("SEARX_URL").is_ok_and(|url| !url.trim().is_empty())
+}
+
 fn searx(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     let configured = options
         .searx_url
         .clone()
         .or_else(|| env::var("SEARX_URL").ok())
         .filter(|url| !url.trim().is_empty());
-
-    let instances: Vec<String> = match configured {
-        Some(url) => vec![url],
-        None => SEARX_INSTANCES.iter().map(|url| url.to_string()).collect(),
+    let Some(url) = configured else {
+        return Err(
+            "no SearXNG instance configured; pass --searx-url or set SEARX_URL".to_string(),
+        );
     };
 
-    let mut failures = Vec::new();
-    let mut answered = false;
-
-    for base in instances {
-        match searx_instance(&base, query, options) {
-            Ok(hits) if !hits.is_empty() => return Ok(hits),
-            Ok(_) => answered = true,
-            Err(message) => failures.push(format!("{base}: {message}")),
-        }
-    }
-
-    if answered {
-        Ok(Vec::new())
-    } else {
-        Err(failures.join("; "))
+    match searx_instance(&url, query, options) {
+        Ok(hits) => Ok(hits),
+        Err(message) => Err(format!("{url}: {message}")),
     }
 }
 

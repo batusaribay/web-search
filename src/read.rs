@@ -32,7 +32,7 @@ pub fn read(url: &str, options: &ReadOptions) -> Result<Page, String> {
     )?;
 
     if !is_html(&fetched.content_type, &fetched.body) {
-        return read_other(&fetched);
+        return read_other(&fetched, options.width);
     }
 
     let local = extract(&fetched.body, &fetched.url, options.width);
@@ -54,7 +54,7 @@ pub fn read(url: &str, options: &ReadOptions) -> Result<Page, String> {
         });
     }
 
-    match reader(&client, &fetched.url) {
+    match reader(&client, &fetched.url, options.width) {
         Ok(page) if page.text.chars().count() >= MIN_LOCAL_CHARS => Ok(page),
         Ok(fallback) => match local {
             Ok(page) if !page.text.trim().is_empty() => Ok(page),
@@ -95,7 +95,7 @@ fn is_html(content_type: &str, body: &str) -> bool {
     body.trim_start().starts_with('<')
 }
 
-fn read_other(fetched: &http::Fetched) -> Result<Page, String> {
+fn read_other(fetched: &http::Fetched, width: usize) -> Result<Page, String> {
     let content_type = fetched.content_type.to_lowercase();
     if content_type.contains("pdf")
         || content_type.contains("octet-stream")
@@ -109,7 +109,7 @@ fn read_other(fetched: &http::Fetched) -> Result<Page, String> {
         return Err(format!("cannot read {kind} in the terminal"));
     }
 
-    let text = tidy(&fetched.body);
+    let text = reflow(&tidy(&fetched.body), width);
     if text.is_empty() {
         return Err("the response has no text".to_string());
     }
@@ -178,7 +178,7 @@ fn reader_allowed(url: &str) -> bool {
 
 /// The reader proxy renders client-side pages that return an empty shell to
 /// ordinary HTTP clients.
-fn reader(client: &ureq::Agent, url: &str) -> Result<Page, String> {
+fn reader(client: &ureq::Agent, url: &str, width: usize) -> Result<Page, String> {
     if !reader_allowed(url) {
         return Err("refusing to send a private or credentialed URL to the reader proxy".into());
     }
@@ -189,7 +189,7 @@ fn reader(client: &ureq::Agent, url: &str) -> Result<Page, String> {
         "text/plain",
         &[("X-Return-Format", "text")],
     )?;
-    let text = tidy(&fetched.body);
+    let text = reflow(&tidy(&fetched.body), width);
 
     if text.is_empty() {
         return Err("the reader proxy returned no text".to_string());
@@ -424,6 +424,56 @@ fn tidy_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Re-flow prose to the terminal width while keeping indented code lines.
+fn reflow(text: &str, width: usize) -> String {
+    let width = width.max(20);
+    let mut out: Vec<String> = Vec::new();
+    let mut paragraph: Vec<String> = Vec::new();
+    let mut in_fence = false;
+
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.trim_start().starts_with("```") {
+            if !paragraph.is_empty() {
+                out.extend(crate::wrap(&paragraph.join(" "), width));
+                paragraph.clear();
+            }
+            out.push(line.to_string());
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            out.push(line.to_string());
+            continue;
+        }
+        if line.trim().is_empty() {
+            if !paragraph.is_empty() {
+                out.extend(crate::wrap(&paragraph.join(" "), width));
+                paragraph.clear();
+            }
+            if !out.last().is_some_and(|line| line.is_empty()) {
+                out.push(String::new());
+            }
+        } else if line.starts_with(' ') || line.starts_with('\t') {
+            if !paragraph.is_empty() {
+                out.extend(crate::wrap(&paragraph.join(" "), width));
+                paragraph.clear();
+            }
+            out.push(line.to_string());
+        } else {
+            paragraph.push(line.trim().to_string());
+        }
+    }
+
+    if !paragraph.is_empty() {
+        out.extend(crate::wrap(&paragraph.join(" "), width));
+    }
+    while out.last().is_some_and(|line| line.is_empty()) {
+        out.pop();
+    }
+    out.join("\n")
+}
+
 /// Trims trailing spaces and collapses runs of blank lines, without touching
 /// indentation inside lines.
 fn tidy(text: &str) -> String {
@@ -548,6 +598,28 @@ mod tests {
     fn tidies_blank_lines_without_touching_indentation() {
         assert_eq!(tidy("\n\na  \n\n\n\n   b\n\n"), "a\n\n   b");
         assert_eq!(tidy(""), "");
+    }
+
+    #[test]
+    fn reflows_plain_text_and_keeps_indented_lines() {
+        let text = "one two three four five six\n\n```\na very long code line that must not wrap\n```\n\n    fn main() {\n        body\n    }\nseven eight";
+        let text = reflow(text, 20);
+        assert!(text.contains("    fn main() {"));
+        assert!(text.contains("        body"));
+        assert!(text.contains("a very long code line that must not wrap"));
+        assert!(
+            text.lines()
+                .filter(|line| {
+                    !line.starts_with(' ')
+                        && *line != "```"
+                        && !line.starts_with("a very long code line")
+                })
+                .all(|line| line.chars().count() <= 20),
+            "{:?}",
+            text.lines()
+                .filter(|line| !line.starts_with(' '))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

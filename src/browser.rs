@@ -82,15 +82,13 @@ fn search_auto(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
         }
     }
 
+    if failures.is_empty() {
+        return Ok(Vec::new());
+    }
     if !empty.is_empty() {
         failures.push(format!("{}: no results", empty.join(", ")));
     }
-
-    if failures.is_empty() {
-        Ok(Vec::new())
-    } else {
-        Err(failures.join("; "))
-    }
+    Err(failures.join("; "))
 }
 
 fn duckduckgo(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
@@ -239,16 +237,14 @@ fn wait_output(
             Ok(None) if started.elapsed() >= timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_task.join();
-                let _ = stderr_task.join();
+                // Do not join the reader threads: a grandchild can inherit the
+                // pipes and keep them open, which would hang past the timeout.
                 return Err("obscura exceeded its time limit".to_string());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(25)),
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_task.join();
-                let _ = stderr_task.join();
                 return Err(format!("could not wait for obscura: {error}"));
             }
         }

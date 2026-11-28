@@ -20,6 +20,7 @@ const DEFAULT_LIMIT: usize = 10;
 const MAX_LIMIT: usize = 50;
 const DEFAULT_TIMEOUT_SECS: u64 = 15;
 const DEFAULT_WIDTH: usize = 80;
+const MAX_QUERY_BYTES: u64 = 64 * 1024;
 
 struct Args {
     query: Option<String>,
@@ -46,7 +47,7 @@ Usage: web-search [OPTIONS] <QUERY>...
        web-search -r <N|URL> [QUERY]...
 
 Engines:
-  auto    Try ddg, then brave (with a key), then searx, then bing
+  auto    Try ddg, then brave (with a key), then searx when configured, then bing
   ddg     DuckDuckGo HTML results, no key needed
   bing    Bing web results, no key needed
   searx   SearXNG instance from --searx-url or SEARX_URL
@@ -62,7 +63,7 @@ Options:
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
       --no-pager        Print a read result without paging it
-      --searx-url <URL> SearXNG base URL (default: public instances)
+      --searx-url <URL> SearXNG base URL (no default)
       --backend <NAME>  Fetch backend: http or obscura (default: http)
       --obscura <PATH>  Obscura binary (default: obscura in PATH)
       --stealth         Pass --stealth to Obscura
@@ -86,11 +87,24 @@ Examples:
     );
 
     if code == 0 {
-        print!("{text}");
+        let mut out = io::stdout().lock();
+        match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+            Err(error) => {
+                eprintln!("error: could not write output: {error}");
+                process::exit(1);
+            }
+        }
     } else {
-        eprint!("{text}");
+        let _ = io::stderr().lock().write_all(text.as_bytes());
     }
     process::exit(code);
+}
+
+fn fatal(message: &str) -> ! {
+    eprintln!("error: {message}");
+    process::exit(1);
 }
 
 fn parse_args() -> Args {
@@ -110,24 +124,15 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
     let config = if asks_for_help {
         config::Config::default()
     } else {
-        config::load().unwrap_or_else(|error| {
-            eprintln!("error: {error}");
-            usage(2);
-        })
+        config::load().unwrap_or_else(|error| fatal(&error))
     };
     let engine = config
         .engine()
-        .unwrap_or_else(|error| {
-            eprintln!("error: {error}");
-            usage(2);
-        })
+        .unwrap_or_else(|error| fatal(&error))
         .unwrap_or(Engine::Auto);
     let backend = config
         .backend()
-        .unwrap_or_else(|error| {
-            eprintln!("error: {error}");
-            usage(2);
-        })
+        .unwrap_or_else(|error| fatal(&error))
         .unwrap_or(Backend::Http);
     let mut args = Args {
         query: None,
@@ -146,6 +151,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         verbose: false,
     };
     let mut words = Vec::new();
+    let mut searx_url_set = false;
     let mut argv = arguments.into_iter();
     let mut end_of_options = false;
 
@@ -177,7 +183,16 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         match flag.as_str() {
             "-h" | "--help" => usage(0),
             "-V" | "--version" => {
-                println!("web-search {}", env!("CARGO_PKG_VERSION"));
+                let text = format!("web-search {}\n", env!("CARGO_PKG_VERSION"));
+                let mut out = io::stdout().lock();
+                match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+                    Err(error) => {
+                        eprintln!("error: could not write output: {error}");
+                        process::exit(1);
+                    }
+                }
                 process::exit(0);
             }
             "-n" | "--limit" => {
@@ -216,6 +231,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
                     usage(2);
                 }
                 args.searx_url = Some(value);
+                searx_url_set = true;
             }
             "--backend" => {
                 let value = take_value("--backend");
@@ -270,7 +286,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
             eprintln!("error: the obscura backend supports only auto, ddg, and bing");
             usage(2);
         }
-        if args.searx_url.is_some() {
+        if searx_url_set {
             eprintln!("error: --searx-url does not apply to the obscura backend");
             usage(2);
         }
@@ -290,6 +306,18 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
     }
 
     args.query = read_query(words);
+
+    if let Some(target) = &args.read
+        && !is_url(target)
+        && target
+            .parse::<usize>()
+            .ok()
+            .filter(|number| *number > 0)
+            .is_none()
+    {
+        eprintln!("error: --read needs a result number or an http(s) URL");
+        usage(2);
+    }
 
     if args.query.is_none() && args.read.is_none() {
         usage(if no_arguments { 0 } else { 2 });
@@ -321,7 +349,14 @@ fn read_query(words: Vec<String>) -> Option<String> {
     }
 
     let mut input = String::new();
-    if !io::stdin().is_terminal() && io::stdin().read_to_string(&mut input).is_ok() {
+    let mut stdin = io::stdin();
+    if !stdin.is_terminal()
+        && stdin
+            .by_ref()
+            .take(MAX_QUERY_BYTES)
+            .read_to_string(&mut input)
+            .is_ok()
+    {
         let piped = input.trim();
         if !piped.is_empty() {
             return Some(piped.to_string());
@@ -400,12 +435,24 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
         }
 
         let number = format!("{:>number_width$}.", index + 1);
-        writeln!(
-            out,
-            "{} {}",
-            theme.paint(Role::Accent, &number),
-            theme.paint(Role::Heading, &sanitize(&hit.title))
-        )?;
+        let title_width = width.saturating_sub(number_width + 1).max(1);
+        for (line_index, line) in wrap(&sanitize(&hit.title), title_width).iter().enumerate() {
+            if line_index == 0 {
+                writeln!(
+                    out,
+                    "{} {}",
+                    theme.paint(Role::Accent, &number),
+                    theme.paint(Role::Heading, line)
+                )?;
+            } else {
+                writeln!(
+                    out,
+                    "{}{}",
+                    " ".repeat(number_width + 1),
+                    theme.paint(Role::Heading, line)
+                )?;
+            }
+        }
         writeln!(out, "   {}", theme.paint(Role::Muted, &sanitize(&hit.url)))?;
 
         for line in wrap(&sanitize(&hit.snippet), width.saturating_sub(3)) {
@@ -533,6 +580,9 @@ fn read_result(args: &Args, options: &Options, target: &str) -> Result<(), Strin
                 entries.len()
             )
         })?;
+        if !is_url(&entry.url) {
+            return Err("the cached result has an invalid URL; run the search again".to_string());
+        }
         (entry.url.clone(), Some(entry.title.clone()))
     };
 
