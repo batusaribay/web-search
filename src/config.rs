@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use crate::engines::{Backend, Engine};
-use crate::theme::ColorMode;
 
 const MAX_LIMIT: usize = 50;
 
@@ -17,7 +16,6 @@ pub struct Config {
     pub backend: Option<String>,
     pub searx_url: Option<String>,
     pub timeout: Option<u64>,
-    pub color: Option<String>,
 }
 
 impl Config {
@@ -45,20 +43,6 @@ impl Config {
                         "unknown backend '{name}' in {}; use: {}",
                         config_path().display(),
                         Backend::NAMES
-                    )
-                })
-            })
-            .transpose()
-    }
-
-    pub fn color(&self) -> Result<Option<ColorMode>, String> {
-        self.color
-            .as_deref()
-            .map(|name| {
-                ColorMode::parse(name).ok_or_else(|| {
-                    format!(
-                        "unknown color mode '{name}' in {}; use: auto, always, never",
-                        config_path().display()
                     )
                 })
             })
@@ -93,7 +77,6 @@ impl Config {
         }
         self.engine()?;
         self.backend()?;
-        self.color()?;
         Ok(())
     }
 }
@@ -145,15 +128,13 @@ mod tests {
 
     #[test]
     fn accepts_valid_defaults() {
-        let config: Config = toml::from_str(
-            "limit = 5\nengine = \"bing\"\nbackend = \"http\"\ntimeout = 20\ncolor = \"never\"",
-        )
-        .unwrap();
+        let config: Config =
+            toml::from_str("limit = 5\nengine = \"bing\"\nbackend = \"http\"\ntimeout = 20")
+                .unwrap();
         config.validate().unwrap();
         assert_eq!(config.limit, Some(5));
         assert_eq!(config.engine().unwrap(), Some(Engine::Bing));
         assert_eq!(config.backend().unwrap(), Some(Backend::Http));
-        assert_eq!(config.color().unwrap(), Some(ColorMode::Never));
     }
 
     #[test]
@@ -165,7 +146,6 @@ mod tests {
             "searx_url = \" \"",
             "engine = \"example\"",
             "backend = \"example\"",
-            "color = \"rainbow\"",
         ] {
             let config: Config = toml::from_str(source).unwrap();
             assert!(config.validate().is_err(), "{source}");

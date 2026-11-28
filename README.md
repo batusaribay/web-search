@@ -54,7 +54,6 @@ Options:
       --stealth         Pass --stealth to Obscura
       --json            Print results as JSON
       --urls            Print only the result URLs
-      --color <WHEN>    Color output: auto, always, or never [default: auto]
   -t, --timeout <SECS>  Request timeout in seconds (default: 15)
   -v, --verbose         Print engine and timing to stderr
   -h, --help            Print help
@@ -87,7 +86,6 @@ limit = 10
 engine = "auto"
 backend = "http"
 timeout = 15
-color = "auto"
 
 # searx_url = "https://searx.example.com"
 ```

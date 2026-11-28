@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use engines::{Backend, Engine, Hit, Options};
 use serde_json::json;
-use theme::{ColorMode, Role, Theme};
+use theme::{Role, Theme};
 
 const DEFAULT_LIMIT: usize = 10;
 const MAX_LIMIT: usize = 50;
@@ -36,7 +36,6 @@ struct Args {
     obscura: Option<String>,
     stealth: bool,
     verbose: bool,
-    color: ColorMode,
 }
 
 fn usage(code: i32) -> ! {
@@ -69,7 +68,6 @@ Options:
       --stealth         Pass --stealth to Obscura
       --json            Print results as JSON
       --urls            Print only the result URLs
-      --color <WHEN>    Color: auto, always, or never (default: auto)
   -t, --timeout <SECS>  Timeout in seconds (default: {DEFAULT_TIMEOUT_SECS})
   -v, --verbose         Print engine and timing to stderr
   -h, --help            Print help
@@ -131,13 +129,6 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
             usage(2);
         })
         .unwrap_or(Backend::Http);
-    let color = config
-        .color()
-        .unwrap_or_else(|error| {
-            eprintln!("error: {error}");
-            usage(2);
-        })
-        .unwrap_or(ColorMode::Auto);
     let mut args = Args {
         query: None,
         limit: config.limit.unwrap_or(DEFAULT_LIMIT),
@@ -153,7 +144,6 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         obscura: None,
         stealth: false,
         verbose: false,
-        color,
     };
     let mut words = Vec::new();
     let mut argv = arguments.into_iter();
@@ -255,14 +245,6 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
                     usage(2);
                 }
                 args.timeout = Duration::from_secs(seconds);
-            }
-            "--color" => {
-                let value = take_value("--color");
-                args.color = ColorMode::parse(&value).unwrap_or_else(|| {
-                    eprintln!("error: unknown color mode: {value}");
-                    eprintln!("available modes: auto, always, never");
-                    usage(2);
-                });
             }
             "--json" => args.json = true,
             "--urls" => args.urls = true,
@@ -410,7 +392,7 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
 
     let width = terminal_width();
     let number_width = hits.len().max(1).to_string().len();
-    let theme = Theme::from_env(args.color);
+    let theme = Theme::from_env();
 
     for (index, hit) in hits.iter().enumerate() {
         if index > 0 {
@@ -585,7 +567,7 @@ fn read_result(args: &Args, options: &Options, target: &str) -> Result<(), Strin
     ignore_broken_pipe(print_page(
         &title,
         &page.text,
-        Theme::from_env(args.color),
+        Theme::from_env(),
         !args.no_pager,
     ))
 }
