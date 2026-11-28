@@ -24,7 +24,12 @@ one result shape. Titles and snippets are cleaned and wrapped to `COLUMNS`, or
 
 `--read` fetches the selected page once and extracts article text with
 `dom_smoothie`. If extraction is too small, it can retry through `r.jina.ai`
-unless `--no-reader` is set.
+unless `--no-reader` is set. Long results are paged one screen at a time when
+stdout is a terminal: Enter shows the next page and `q` quits, so reading starts
+at the top instead of the bottom. Piped output is never paged; `--no-pager` or
+`NO_PAGER=1` disables it. Raw terminal access needs `unsafe`, which the crate
+forbids, so pages are sized from `stty size`, then `LINES`, and keys are line
+based.
 
 `--backend obscura` shells out to `obscura fetch` and asks the rendered page for
 its results with `--eval`. DuckDuckGo and Bing are supported; `auto` tries
@@ -42,6 +47,7 @@ Options:
   -e, --engine <NAME>   Search engine: auto, bing, ddg, searx, brave
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
+      --no-pager        Print a read result without paging it
       --searx-url <URL> SearXNG base URL
       --backend <NAME>  Fetch backend: http or obscura [default: http]
       --obscura <PATH>  Obscura binary (default: obscura in PATH)

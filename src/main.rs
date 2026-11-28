@@ -3,6 +3,7 @@ mod cache;
 mod config;
 mod engines;
 mod http;
+mod pager;
 mod read;
 mod theme;
 
@@ -28,6 +29,7 @@ struct Args {
     urls: bool,
     read: Option<String>,
     reader_fallback: bool,
+    no_pager: bool,
     timeout: Duration,
     searx_url: Option<String>,
     backend: Backend,
@@ -60,6 +62,7 @@ Options:
   -e, --engine <NAME>   Search engine: {names}
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
+      --no-pager        Print a read result without paging it
       --searx-url <URL> SearXNG base URL (default: public instances)
       --backend <NAME>  Fetch backend: http or obscura (default: http)
       --obscura <PATH>  Obscura binary (default: obscura in PATH)
@@ -143,6 +146,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         urls: false,
         read: None,
         reader_fallback: true,
+        no_pager: false,
         timeout: Duration::from_secs(config.timeout.unwrap_or(DEFAULT_TIMEOUT_SECS)),
         searx_url: config.searx_url,
         backend,
@@ -214,6 +218,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
                 args.read = Some(value);
             }
             "--no-reader" => args.reader_fallback = false,
+            "--no-pager" => args.no_pager = true,
             "--searx-url" => {
                 let value = take_value("--searx-url");
                 if value.trim().is_empty() {
@@ -429,16 +434,25 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
     Ok(())
 }
 
-fn print_page(title: &str, text: &str, theme: Theme) -> io::Result<()> {
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
+fn print_page(title: &str, text: &str, theme: Theme, paging: bool) -> io::Result<()> {
+    let mut rendered = String::new();
 
     if !title.is_empty() {
-        writeln!(out, "{}", theme.paint(Role::Heading, &sanitize(title)))?;
-        writeln!(out)?;
+        rendered.push_str(&theme.paint(Role::Heading, &sanitize(title)));
+        rendered.push_str("\n\n");
     }
 
-    writeln!(out, "{}", sanitize(text).trim_end())
+    rendered.push_str(sanitize(text).trim_end());
+    rendered.push('\n');
+
+    if paging {
+        return pager::page(&rendered, theme.enabled());
+    }
+
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    out.write_all(rendered.as_bytes())?;
+    out.flush()
 }
 
 /// Page and result text comes from the web and must not be able to send
@@ -568,7 +582,12 @@ fn read_result(args: &Args, options: &Options, target: &str) -> Result<(), Strin
         page.title
     };
 
-    ignore_broken_pipe(print_page(&title, &page.text, Theme::from_env(args.color)))
+    ignore_broken_pipe(print_page(
+        &title,
+        &page.text,
+        Theme::from_env(args.color),
+        !args.no_pager,
+    ))
 }
 
 fn is_url(value: &str) -> bool {
@@ -667,6 +686,15 @@ mod tests {
     fn the_reader_fallback_can_be_disabled() {
         let args = parse_args_from(vec!["--no-reader".into(), "-r".into(), "1".into()]);
         assert!(!args.reader_fallback);
+    }
+
+    #[test]
+    fn the_pager_can_be_disabled() {
+        let args = parse_args_from(vec!["-r".into(), "1".into()]);
+        assert!(!args.no_pager);
+
+        let args = parse_args_from(vec!["--no-pager".into(), "-r".into(), "1".into()]);
+        assert!(args.no_pager);
     }
 
     #[test]
