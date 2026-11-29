@@ -16,7 +16,7 @@ use engines::{Backend, Engine, Hit, Options};
 use serde_json::json;
 use theme::{Role, Theme};
 
-const DEFAULT_LIMIT: usize = 10;
+const DEFAULT_LIMIT: usize = 5;
 const MAX_LIMIT: usize = 50;
 const DEFAULT_TIMEOUT_SECS: u64 = 15;
 const DEFAULT_WIDTH: usize = 80;

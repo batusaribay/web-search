@@ -40,7 +40,7 @@ re-flowed to the terminal width.
 web-search [OPTIONS] <QUERY>...
 
 Options:
-  -n, --limit <N>       Number of results (default: 10, max: 50)
+  -n, --limit <N>       Number of results (default: 5, max: 50)
   -e, --engine <NAME>   Search engine: auto, bing, ddg, searx, brave
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
@@ -84,7 +84,7 @@ Optional. Reads `~/.config/web-search/config.toml` if present, or
 defaults apply otherwise.
 
 ```toml
-limit = 10
+limit = 5
 engine = "auto"
 backend = "http"
 timeout = 15
