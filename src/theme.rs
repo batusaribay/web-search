@@ -29,8 +29,8 @@ impl Theme {
         }
     }
 
-    pub fn enabled(self) -> bool {
-        self.enabled
+    pub const fn plain() -> Self {
+        Self { enabled: false }
     }
 
     pub fn paint(self, role: Role, text: &str) -> String {

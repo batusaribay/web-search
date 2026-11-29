@@ -3,7 +3,7 @@ mod cache;
 mod config;
 mod engines;
 mod http;
-mod pager;
+mod output;
 mod read;
 mod theme;
 
@@ -30,7 +30,10 @@ struct Args {
     urls: bool,
     read: Option<String>,
     reader_fallback: bool,
-    no_pager: bool,
+    pager: bool,
+    editor: bool,
+    slow: bool,
+    mode: output::Mode,
     timeout: Duration,
     searx_url: Option<String>,
     backend: Backend,
@@ -62,7 +65,9 @@ Options:
   -e, --engine <NAME>   Search engine: {names}
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
-      --no-pager        Print a read result without paging it
+      --pager           Page output through less
+      --editor          Open output in $EDITOR
+      --slow            Print output at 1200 characters per minute
       --searx-url <URL> SearXNG base URL (no default)
       --backend <NAME>  Fetch backend: http or obscura (default: http)
       --obscura <PATH>  Obscura binary (default: obscura in PATH)
@@ -142,7 +147,10 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         urls: false,
         read: None,
         reader_fallback: true,
-        no_pager: false,
+        pager: false,
+        editor: false,
+        slow: false,
+        mode: output::Mode::Stdout,
         timeout: Duration::from_secs(config.timeout.unwrap_or(DEFAULT_TIMEOUT_SECS)),
         searx_url: config.searx_url,
         backend,
@@ -223,7 +231,9 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
                 args.read = Some(value);
             }
             "--no-reader" => args.reader_fallback = false,
-            "--no-pager" => args.no_pager = true,
+            "--pager" => args.pager = true,
+            "--editor" => args.editor = true,
+            "--slow" => args.slow = true,
             "--searx-url" => {
                 let value = take_value("--searx-url");
                 if value.trim().is_empty() {
@@ -279,6 +289,14 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
     }
     if args.read.is_some() && (args.json || args.urls) {
         eprintln!("error: --read cannot be combined with --json or --urls");
+        usage(2);
+    }
+    args.mode = output::Mode::resolve(args.pager, args.editor, args.slow).unwrap_or_else(|error| {
+        eprintln!("error: {error}");
+        usage(2);
+    });
+    if args.mode != output::Mode::Stdout && (args.json || args.urls) {
+        eprintln!("error: output modes cannot be combined with --json or --urls");
         usage(2);
     }
     if args.backend == Backend::Obscura {
@@ -399,10 +417,9 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-
     if args.json {
+        let stdout = io::stdout();
+        let mut out = stdout.lock();
         let results: Vec<_> = hits
             .iter()
             .map(|hit| {
@@ -419,15 +436,22 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
     }
 
     if args.urls {
+        let stdout = io::stdout();
+        let mut out = stdout.lock();
         for hit in hits {
             writeln!(out, "{}", sanitize(&hit.url))?;
         }
         return Ok(());
     }
 
+    let mut out = Vec::new();
     let width = terminal_width();
     let number_width = hits.len().max(1).to_string().len();
-    let theme = Theme::from_env();
+    let theme = if args.mode.decorated() {
+        Theme::from_env()
+    } else {
+        Theme::plain()
+    };
 
     for (index, hit) in hits.iter().enumerate() {
         if index > 0 {
@@ -460,10 +484,11 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
         }
     }
 
-    Ok(())
+    let text = String::from_utf8_lossy(&out);
+    output::write(&text, args.mode)
 }
 
-fn print_page(title: &str, text: &str, theme: Theme, paging: bool) -> io::Result<()> {
+fn print_page(title: &str, text: &str, theme: Theme, mode: output::Mode) -> io::Result<()> {
     let mut rendered = String::new();
 
     if !title.is_empty() {
@@ -474,14 +499,7 @@ fn print_page(title: &str, text: &str, theme: Theme, paging: bool) -> io::Result
     rendered.push_str(sanitize(text).trim_end());
     rendered.push('\n');
 
-    if paging {
-        return pager::page(&rendered, theme.enabled());
-    }
-
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    out.write_all(rendered.as_bytes())?;
-    out.flush()
+    output::write(&rendered, mode)
 }
 
 /// Page and result text comes from the web and must not be able to send
@@ -614,12 +632,12 @@ fn read_result(args: &Args, options: &Options, target: &str) -> Result<(), Strin
         page.title
     };
 
-    ignore_broken_pipe(print_page(
-        &title,
-        &page.text,
-        Theme::from_env(),
-        !args.no_pager,
-    ))
+    let theme = if args.mode.decorated() {
+        Theme::from_env()
+    } else {
+        Theme::plain()
+    };
+    ignore_broken_pipe(print_page(&title, &page.text, theme, args.mode))
 }
 
 fn is_url(value: &str) -> bool {
@@ -721,12 +739,12 @@ mod tests {
     }
 
     #[test]
-    fn the_pager_can_be_disabled() {
+    fn output_modes_conflict() {
         let args = parse_args_from(vec!["-r".into(), "1".into()]);
-        assert!(!args.no_pager);
+        assert_eq!(args.mode, output::Mode::Stdout);
 
-        let args = parse_args_from(vec!["--no-pager".into(), "-r".into(), "1".into()]);
-        assert!(args.no_pager);
+        let args = parse_args_from(vec!["--slow".into(), "-r".into(), "1".into()]);
+        assert_eq!(args.mode, output::Mode::Slow);
     }
 
     #[test]
