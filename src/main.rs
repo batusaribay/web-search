@@ -78,15 +78,6 @@ Options:
   -v, --verbose         Print engine and timing to stderr
   -h, --help            Print help
   -V, --version         Print version
-
-Examples:
-  web-search rust async book
-  web-search -n 5 --urls \"rust 2024 edition\"
-  web-search -r 2 rust async book
-  web-search -r 2                    # result 2 of the previous search
-  web-search -r https://example.com/
-  echo \"who invented unix\" | web-search
-  web-search --backend obscura --stealth \"site blocked plain clients\"
 ",
         names = Engine::NAMES
     );
