@@ -38,8 +38,8 @@ impl Theme {
             return text.to_string();
         }
         let code = match role {
-            Role::Heading => "1;36",
-            Role::Accent => "36",
+            Role::Heading => "1;97",
+            Role::Accent => "97",
             Role::Muted => "2",
         };
         format!("\x1b[{code}m{text}\x1b[0m")
