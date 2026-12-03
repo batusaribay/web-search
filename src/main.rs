@@ -31,7 +31,6 @@ struct Args {
     read: Option<String>,
     reader_fallback: bool,
     pager: bool,
-    editor: bool,
     slow: bool,
     mode: output::Mode,
     timeout: Duration,
@@ -66,7 +65,6 @@ Options:
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
       --pager           Page output through less
-      --editor          Open output in $EDITOR
       --slow            Print output at 1200 characters per minute
       --searx-url <URL> SearXNG base URL (no default)
       --backend <NAME>  Fetch backend: http or obscura (default: http)
@@ -139,7 +137,6 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         read: None,
         reader_fallback: true,
         pager: false,
-        editor: false,
         slow: false,
         mode: output::Mode::Stdout,
         timeout: Duration::from_secs(config.timeout.unwrap_or(DEFAULT_TIMEOUT_SECS)),
@@ -223,7 +220,6 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
             }
             "--no-reader" => args.reader_fallback = false,
             "--pager" => args.pager = true,
-            "--editor" => args.editor = true,
             "--slow" => args.slow = true,
             "--searx-url" => {
                 let value = take_value("--searx-url");
@@ -282,7 +278,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         eprintln!("error: --read cannot be combined with --json or --urls");
         usage(2);
     }
-    args.mode = output::Mode::resolve(args.pager, args.editor, args.slow).unwrap_or_else(|error| {
+    args.mode = output::Mode::resolve(args.pager, args.slow).unwrap_or_else(|error| {
         eprintln!("error: {error}");
         usage(2);
     });
