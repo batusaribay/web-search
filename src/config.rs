@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-use crate::engines::{Backend, Engine};
+use crate::engines::{Backend, Engine, Locale};
 
 const MAX_LIMIT: usize = 50;
 
@@ -16,9 +16,19 @@ pub struct Config {
     pub backend: Option<String>,
     pub searx_url: Option<String>,
     pub timeout: Option<u64>,
+    pub locale: Option<String>,
 }
 
 impl Config {
+    pub fn locale(&self) -> Result<Option<Locale>, String> {
+        self.locale
+            .as_deref()
+            .map(|value| {
+                Locale::parse(value)
+                    .map_err(|error| format!("{error} in {}", config_path().display()))
+            })
+            .transpose()
+    }
     pub fn engine(&self) -> Result<Option<Engine>, String> {
         self.engine
             .as_deref()
@@ -77,6 +87,7 @@ impl Config {
         }
         self.engine()?;
         self.backend()?;
+        self.locale()?;
         Ok(())
     }
 }

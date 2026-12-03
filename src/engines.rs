@@ -86,6 +86,114 @@ impl Backend {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Locale {
+    language: String,
+    country: String,
+}
+
+impl Locale {
+    pub const DEFAULT: &'static str = "en-US";
+
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Err("locale must not be empty".to_string());
+        }
+
+        let (language, country) = match value.split_once('-') {
+            Some((language, country)) => (language.to_string(), Some(country.to_string())),
+            None => {
+                let language = value.to_string();
+                let country = default_country(&language)
+                    .map(str::to_string)
+                    .or_else(|| (language.len() == 2).then(|| language.to_ascii_uppercase()));
+                (language, country)
+            }
+        };
+        let Some(country) = country else {
+            return Err(format!(
+                "invalid locale '{value}'; add a region, for example tl-PH"
+            ));
+        };
+
+        let valid_language = (2..=3).contains(&language.len())
+            && language
+                .chars()
+                .all(|character| character.is_ascii_alphabetic());
+        let valid_country = country.len() == 2
+            && country
+                .chars()
+                .all(|character| character.is_ascii_alphabetic());
+        if !valid_language || !valid_country {
+            return Err(format!(
+                "invalid locale '{value}'; use a language code like tr or a tag like tr-TR"
+            ));
+        }
+
+        Ok(Self {
+            language: language.to_ascii_lowercase(),
+            country: country.to_ascii_uppercase(),
+        })
+    }
+
+    pub fn language(&self) -> &str {
+        &self.language
+    }
+
+    pub fn country(&self) -> &str {
+        &self.country
+    }
+
+    pub fn bing_market(&self) -> String {
+        format!("{}-{}", self.language, self.country)
+    }
+
+    pub fn ddg_region(&self) -> String {
+        format!("{}-{}", self.language, self.country.to_ascii_lowercase())
+    }
+
+    pub fn country_code(&self) -> String {
+        self.country.to_ascii_lowercase()
+    }
+}
+
+fn default_country(language: &str) -> Option<&'static str> {
+    match language.to_ascii_lowercase().as_str() {
+        "en" => Some("US"),
+        "ja" => Some("JP"),
+        "zh" => Some("CN"),
+        "ko" => Some("KR"),
+        "ar" => Some("SA"),
+        "hi" => Some("IN"),
+        "pt" => Some("PT"),
+        "es" => Some("ES"),
+        "fr" => Some("FR"),
+        "de" => Some("DE"),
+        "it" => Some("IT"),
+        "ru" => Some("RU"),
+        "tr" => Some("TR"),
+        "nl" => Some("NL"),
+        "pl" => Some("PL"),
+        "sv" => Some("SE"),
+        "da" => Some("DK"),
+        "fi" => Some("FI"),
+        "no" => Some("NO"),
+        "el" => Some("GR"),
+        "he" => Some("IL"),
+        "cs" => Some("CZ"),
+        "hu" => Some("HU"),
+        "ro" => Some("RO"),
+        "uk" => Some("UA"),
+        "vi" => Some("VN"),
+        "th" => Some("TH"),
+        "id" => Some("ID"),
+        "ms" => Some("MY"),
+        "fa" => Some("IR"),
+        _ => None,
+    }
+}
+
 pub struct Options {
     pub limit: usize,
     pub timeout: Duration,
@@ -94,6 +202,7 @@ pub struct Options {
     pub backend: Backend,
     pub obscura: String,
     pub stealth: bool,
+    pub locale: Locale,
 }
 
 pub fn search(engine: Engine, query: &str, options: &Options) -> Result<Vec<Hit>, String> {
@@ -123,8 +232,9 @@ fn brave_configured() -> bool {
 
 fn search_auto(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     let mut failures = Vec::new();
-    let mut empty = None;
-    let mut empty_engine = None;
+    let mut hits: Vec<Hit> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut answered = false;
 
     let mut engines = vec![Engine::DuckDuckGo];
     if brave_configured() {
@@ -140,18 +250,27 @@ fn search_auto(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
             eprintln!("web-search: trying {}", engine.name());
         }
         match search(engine, query, options) {
-            Ok(hits) if !hits.is_empty() => {
-                if options.verbose && engine != Engine::DuckDuckGo {
-                    eprintln!("web-search: {} returned results", engine.name());
+            Ok(found) => {
+                answered = true;
+                let before = hits.len();
+                for hit in found {
+                    if hits.len() >= options.limit {
+                        break;
+                    }
+                    if seen.insert(normalize_url(&hit.url)) {
+                        hits.push(hit);
+                    }
                 }
-                return Ok(hits);
-            }
-            Ok(_) => {
                 if options.verbose {
-                    eprintln!("web-search: {}: no results", engine.name());
+                    eprintln!(
+                        "web-search: {} added {} results",
+                        engine.name(),
+                        hits.len() - before
+                    );
                 }
-                empty = Some(Vec::new());
-                empty_engine = Some(engine.name());
+                if hits.len() >= options.limit {
+                    break;
+                }
             }
             Err(message) => {
                 if options.verbose {
@@ -162,26 +281,26 @@ fn search_auto(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
         }
     }
 
-    match empty {
-        Some(hits) if failures.is_empty() => Ok(hits),
-        Some(_) => {
-            if let Some(engine) = empty_engine {
-                failures.push(format!("{engine}: no results"));
-            }
-            Err(failures.join("; "))
-        }
-        None => Err(failures.join("; ")),
+    if !hits.is_empty() {
+        return Ok(hits);
     }
+    if answered && failures.is_empty() {
+        return Ok(Vec::new());
+    }
+    Err(failures.join("; "))
 }
 
 pub(crate) fn encode(query: &str) -> String {
     url::form_urlencoded::byte_serialize(query.as_bytes()).collect()
 }
 
-fn bing_url(query: &str, first: usize) -> String {
+fn bing_url(query: &str, first: usize, locale: &Locale) -> String {
     format!(
-        "https://www.bing.com/search?q={}&format=rss&count=10&first={first}&mkt=en-US&setlang=en&cc=us",
-        encode(query)
+        "https://www.bing.com/search?q={}&format=rss&count=10&first={first}&mkt={}&setlang={}&cc={}",
+        encode(query),
+        locale.bing_market(),
+        locale.language(),
+        locale.country_code()
     )
 }
 
@@ -192,7 +311,7 @@ fn bing(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     let mut first = 1;
 
     while hits.len() < options.limit && first <= 41 {
-        let url = bing_url(query, first);
+        let url = bing_url(query, first, &options.locale);
         let body = http::get(
             &client,
             &url,
@@ -203,7 +322,7 @@ fn bing(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
         let before = hits.len();
 
         for hit in page {
-            if seen.insert(hit.url.clone()) {
+            if seen.insert(normalize_url(&hit.url)) {
                 hits.push(hit);
             }
         }
@@ -379,11 +498,12 @@ fn duckduckgo(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
 
 fn duckduckgo_html(query: &str, options: &Options) -> Result<Vec<Hit>, DdgError> {
     let client = http::client(options.timeout);
+    let region = options.locale.ddg_region();
     let body = http::post_form(
         &client,
         "https://html.duckduckgo.com/html/",
         "https://html.duckduckgo.com/",
-        &[("q", query), ("b", ""), ("kl", "us-en")],
+        &[("q", query), ("b", ""), ("kl", region.as_str())],
     )
     .map_err(DdgError::Transport)?
     .body;
@@ -398,11 +518,12 @@ fn duckduckgo_html(query: &str, options: &Options) -> Result<Vec<Hit>, DdgError>
 
 fn duckduckgo_lite(query: &str, options: &Options) -> Result<Vec<Hit>, DdgError> {
     let client = http::client(options.timeout);
+    let region = options.locale.ddg_region();
     let body = http::post_form(
         &client,
         "https://lite.duckduckgo.com/lite/",
         "https://lite.duckduckgo.com/",
-        &[("q", query), ("kl", "us-en")],
+        &[("q", query), ("kl", region.as_str())],
     )
     .map_err(DdgError::Transport)?
     .body;
@@ -418,9 +539,55 @@ fn duckduckgo_lite(query: &str, options: &Options) -> Result<Vec<Hit>, DdgError>
 fn dedupe(hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
     let mut seen = HashSet::new();
     hits.into_iter()
-        .filter(|hit| seen.insert(hit.url.clone()))
+        .filter(|hit| seen.insert(normalize_url(&hit.url)))
         .take(limit)
         .collect()
+}
+
+/// A comparison key that ignores campaign parameters, so the same page is
+/// counted once even when engines append their own tracking.
+pub(crate) fn normalize_url(value: &str) -> String {
+    let Ok(mut url) = url::Url::parse(value) else {
+        return value.to_string();
+    };
+
+    let mut pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(key, _)| !is_tracking_key(key))
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    pairs.sort();
+
+    if pairs.is_empty() {
+        url.set_query(None);
+    } else {
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        for (key, value) in pairs {
+            serializer.append_pair(&key, &value);
+        }
+        url.set_query(Some(&serializer.finish()));
+    }
+    url.to_string()
+}
+
+fn is_tracking_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    key.starts_with("utm_")
+        || matches!(
+            key.as_str(),
+            "fbclid"
+                | "gclid"
+                | "gbraid"
+                | "wbraid"
+                | "msclkid"
+                | "mc_cid"
+                | "mc_eid"
+                | "igshid"
+                | "ref"
+                | "ref_src"
+                | "spm"
+                | "si"
+        )
 }
 
 fn is_bot_check(html: &str) -> bool {
@@ -570,15 +737,16 @@ fn searx_instance(base: &str, query: &str, options: &Options) -> Result<Vec<Hit>
 
     while hits.len() < options.limit && page <= 3 {
         let url = format!(
-            "{base}/search?q={}&format=json&language=en&safesearch=0&pageno={page}",
-            encode(query)
+            "{base}/search?q={}&format=json&language={}&safesearch=0&pageno={page}",
+            encode(query),
+            options.locale.language()
         );
         let body = http::get(&client, &url, "application/json")?.body;
         let results = parse_searx_json(&body)?;
 
         let before = hits.len();
         for hit in results {
-            if seen.insert(hit.url.clone()) {
+            if seen.insert(normalize_url(&hit.url)) {
                 hits.push(hit);
             }
         }
@@ -652,8 +820,10 @@ fn brave(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     while hits.len() < options.limit && offset < 10 {
         let count = (options.limit - hits.len()).min(20);
         let url = format!(
-            "https://api.search.brave.com/res/v1/web/search?q={}&count={count}&offset={offset}",
-            encode(query)
+            "https://api.search.brave.com/res/v1/web/search?q={}&count={count}&offset={offset}&search_lang={}&country={}",
+            encode(query),
+            options.locale.language(),
+            options.locale.country()
         );
         let body = http::get_with(
             &client,
@@ -666,7 +836,7 @@ fn brave(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
 
         let before = hits.len();
         for hit in results {
-            if seen.insert(hit.url.clone()) {
+            if seen.insert(normalize_url(&hit.url)) {
                 hits.push(hit);
             }
         }
@@ -900,12 +1070,68 @@ mod tests {
 
     #[test]
     fn bing_url_pins_the_market() {
-        let url = bing_url("dashed filename", 11);
+        let locale = Locale::parse("en").unwrap();
+        let url = bing_url("dashed filename", 11, &locale);
         assert!(url.contains("q=dashed+filename"));
         assert!(url.contains("first=11"));
         assert!(url.contains("mkt=en-US"));
         assert!(url.contains("setlang=en"));
         assert!(url.contains("cc=us"));
+
+        let turkish = Locale::parse("tr").unwrap();
+        let url = bing_url("kedi", 1, &turkish);
+        assert!(url.contains("mkt=tr-TR"));
+        assert!(url.contains("setlang=tr"));
+        assert!(url.contains("cc=tr"));
+    }
+
+    #[test]
+    fn parses_locales() {
+        let english = Locale::parse("en").unwrap();
+        assert_eq!(english.language(), "en");
+        assert_eq!(english.country(), "US");
+        assert_eq!(english.ddg_region(), "en-us");
+
+        let british = Locale::parse("EN-gb").unwrap();
+        assert_eq!(british.language(), "en");
+        assert_eq!(british.country(), "GB");
+        assert_eq!(british.bing_market(), "en-GB");
+
+        let turkish = Locale::parse("tr").unwrap();
+        assert_eq!(turkish.ddg_region(), "tr-tr");
+        assert_eq!(turkish.country_code(), "tr");
+
+        for value in ["", "x", "tr-", "-TR", "tr-TUR", "tr1"] {
+            assert!(Locale::parse(value).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    fn tracking_parameters_do_not_defeat_deduplication() {
+        let hits = vec![
+            hit(
+                "One",
+                "https://example.com/page?utm_source=ddg&id=7",
+                "First.",
+            ),
+            hit(
+                "Two",
+                "https://example.com/page?id=7&utm_campaign=x",
+                "Duplicate.",
+            ),
+            hit("Three", "https://example.com/other", "Third."),
+        ];
+        let deduped = dedupe(hits, 10);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(
+            deduped[0].url,
+            "https://example.com/page?utm_source=ddg&id=7"
+        );
+        assert_eq!(deduped[1].url, "https://example.com/other");
+        assert_eq!(
+            normalize_url("https://example.com/page?id=7&utm_source=x"),
+            normalize_url("https://example.com/page?id=7&fbclid=y")
+        );
     }
 
     #[test]

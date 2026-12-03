@@ -12,7 +12,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::process;
 use std::time::{Duration, Instant};
 
-use engines::{Backend, Engine, Hit, Options};
+use engines::{Backend, Engine, Hit, Locale, Options};
 use serde_json::json;
 use theme::{Role, Theme};
 
@@ -39,6 +39,7 @@ struct Args {
     obscura: Option<String>,
     stealth: bool,
     verbose: bool,
+    locale: Locale,
 }
 
 fn usage(code: i32) -> ! {
@@ -70,6 +71,7 @@ Options:
       --backend <NAME>  Fetch backend: http or obscura (default: http)
       --obscura <PATH>  Obscura binary (default: obscura in PATH)
       --stealth         Pass --stealth to Obscura
+      --locale <TAG>    Search language and region: tr, tr-TR (default: en-US)
       --json            Print results as JSON
       --urls            Print only the result URLs
   -t, --timeout <SECS>  Timeout in seconds (default: {DEFAULT_TIMEOUT_SECS})
@@ -128,6 +130,10 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         .backend()
         .unwrap_or_else(|error| fatal(&error))
         .unwrap_or(Backend::Http);
+    let locale = config
+        .locale()
+        .unwrap_or_else(|error| fatal(&error))
+        .unwrap_or_else(|| Locale::parse(Locale::DEFAULT).expect("the default locale is valid"));
     let mut args = Args {
         query: None,
         limit: config.limit.unwrap_or(DEFAULT_LIMIT),
@@ -145,6 +151,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         obscura: None,
         stealth: false,
         verbose: false,
+        locale,
     };
     let mut words = Vec::new();
     let mut searx_url_set = false;
@@ -247,6 +254,13 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
                 args.obscura = Some(value);
             }
             "--stealth" => args.stealth = true,
+            "--locale" => {
+                let value = take_value("--locale");
+                args.locale = Locale::parse(&value).unwrap_or_else(|error| {
+                    eprintln!("error: {error}");
+                    usage(2);
+                });
+            }
             "-t" | "--timeout" => {
                 let value = take_value("--timeout");
                 let seconds: u64 = value.parse().unwrap_or_else(|_| {
@@ -376,11 +390,16 @@ fn read_query(words: Vec<String>) -> Option<String> {
 }
 
 fn terminal_width() -> usize {
-    env::var("COLUMNS")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|width| *width >= 20)
+    terminal_size::terminal_size()
+        .map(|(width, _)| width.0 as usize)
+        .or_else(|| {
+            env::var("COLUMNS")
+                .ok()
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .filter(|width| *width > 0)
         .unwrap_or(DEFAULT_WIDTH)
+        .clamp(40, 100)
 }
 
 pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
@@ -511,6 +530,7 @@ fn main() {
         backend: args.backend,
         obscura: args.obscura_binary(),
         stealth: args.stealth,
+        locale: args.locale.clone(),
     };
 
     let result = match args.read.as_deref() {
@@ -550,6 +570,13 @@ fn search(args: &Args, options: &Options) -> Result<Vec<Hit>, String> {
             hits.len(),
             started.elapsed().as_millis()
         );
+        if hits.len() < args.limit {
+            eprintln!(
+                "web-search: {} of {} requested results available",
+                hits.len(),
+                args.limit
+            );
+        }
     }
 
     cache::save(query, &hits);

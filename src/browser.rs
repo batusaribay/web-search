@@ -59,19 +59,36 @@ pub fn search(engine: Engine, query: &str, options: &Options) -> Result<Vec<Hit>
 
 fn search_auto(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     let mut failures = Vec::new();
-    let mut empty = Vec::new();
+    let mut hits: Vec<Hit> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut answered = false;
 
     for engine in [Engine::DuckDuckGo, Engine::Bing] {
         if options.verbose {
             eprintln!("web-search: trying {}", engine.name());
         }
         match search(engine, query, options) {
-            Ok(hits) if !hits.is_empty() => return Ok(hits),
-            Ok(_) => {
-                if options.verbose {
-                    eprintln!("web-search: {}: no results", engine.name());
+            Ok(found) => {
+                answered = true;
+                let before = hits.len();
+                for hit in found {
+                    if hits.len() >= options.limit {
+                        break;
+                    }
+                    if seen.insert(crate::engines::normalize_url(&hit.url)) {
+                        hits.push(hit);
+                    }
                 }
-                empty.push(engine.name());
+                if options.verbose {
+                    eprintln!(
+                        "web-search: {} added {} results",
+                        engine.name(),
+                        hits.len() - before
+                    );
+                }
+                if hits.len() >= options.limit {
+                    break;
+                }
             }
             Err(message) => {
                 if options.verbose {
@@ -82,19 +99,20 @@ fn search_auto(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
         }
     }
 
-    if failures.is_empty() {
-        return Ok(Vec::new());
+    if !hits.is_empty() {
+        return Ok(hits);
     }
-    if !empty.is_empty() {
-        failures.push(format!("{}: no results", empty.join(", ")));
+    if answered && failures.is_empty() {
+        return Ok(Vec::new());
     }
     Err(failures.join("; "))
 }
 
 fn duckduckgo(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     let url = format!(
-        "https://html.duckduckgo.com/html/?q={}&kl=us-en",
-        encode(query)
+        "https://html.duckduckgo.com/html/?q={}&kl={}",
+        encode(query),
+        options.locale.ddg_region()
     );
     let payload = extract(&url, DDG_JS, options)?;
 
@@ -111,8 +129,11 @@ fn duckduckgo(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
 
 fn bing(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     let url = format!(
-        "https://www.bing.com/search?q={}&mkt=en-US&setlang=en&cc=us",
-        encode(query)
+        "https://www.bing.com/search?q={}&mkt={}&setlang={}&cc={}",
+        encode(query),
+        options.locale.bing_market(),
+        options.locale.language(),
+        options.locale.country_code()
     );
     let payload = extract(&url, BING_JS, options)?;
 
