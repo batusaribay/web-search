@@ -64,7 +64,7 @@ Options:
   -e, --engine <NAME>   Search engine: {names}
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
-      --pager           Page output through less
+      --pager           Page output through $PAGER, or less
       --slow            Print output at 1200 characters per minute
       --searx-url <URL> SearXNG base URL (no default)
       --backend <NAME>  Fetch backend: http or obscura (default: http)
@@ -282,6 +282,10 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         eprintln!("error: {error}");
         usage(2);
     });
+    if let Err(error) = output::require_terminal(args.mode) {
+        eprintln!("error: {error}");
+        usage(2);
+    }
     if args.mode != output::Mode::Stdout && (args.json || args.urls) {
         eprintln!("error: output modes cannot be combined with --json or --urls");
         usage(2);

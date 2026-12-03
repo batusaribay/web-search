@@ -24,9 +24,9 @@ one result shape. Titles and snippets are cleaned and wrapped to `COLUMNS`, or
 
 `--read` fetches the selected page once and extracts article text with
 `dom_smoothie`. If extraction is too small, it can retry through `r.jina.ai`
-unless `--no-reader` is set. Output goes to stdout by default. `--pager` opens
-it in less and `--slow` prints at 1200 characters per minute. The two flags are
-mutually exclusive.
+unless `--no-reader` is set. Output goes to stdout by default. `--pager` uses
+`$PAGER`, or less when it is unset, and `--slow` prints at 1200 characters per
+minute. The two flags are mutually exclusive.
 
 `--backend obscura` shells out to `obscura fetch` and asks the rendered page for
 its results with `--eval`. DuckDuckGo and Bing are supported; `auto` tries
@@ -44,7 +44,7 @@ Options:
   -e, --engine <NAME>   Search engine: auto, bing, ddg, searx, brave
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
-      --pager           Page output through less
+      --pager           Page output through $PAGER, or less
       --slow            Print output at 1200 characters per minute
       --searx-url <URL> SearXNG base URL
       --backend <NAME>  Fetch backend: http or obscura [default: http]
