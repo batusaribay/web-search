@@ -19,8 +19,11 @@ search through a real headless browser instead.
 The query comes from the arguments or from piped stdin. Each engine is fetched
 over TLS with `ureq` and `rustls`, a request timeout, and an 8 MiB response cap.
 DuckDuckGo HTML, Bing RSS, SearXNG JSON, and the Brave API are normalized into
-one result shape. Titles and snippets are cleaned and wrapped to the terminal
-width, using `COLUMNS` when it is set, 80 otherwise, and never wider than 100.
+one result shape. `auto` tries DuckDuckGo, then Brave when `BRAVE_API_KEY` is
+set, then SearXNG when `--searx-url` or `SEARX_URL` is set, then Bing. `--limit`
+is an upper bound because engines choose their own count. Titles and snippets
+are cleaned and wrapped to the terminal width, using `COLUMNS` when it is set,
+80 otherwise, and never wider than 100.
 
 `--locale` sets the language and region sent to each engine: Bing `mkt`,
 `setlang`, and `cc`, DuckDuckGo `kl`, SearXNG `language`, and Brave `search_lang`
@@ -31,7 +34,8 @@ config. The default is `en-US`, which matches the previous behavior.
 `dom_smoothie`. If extraction is too small, it can retry through `r.jina.ai`
 unless `--no-reader` is set. Output goes to stdout by default. `--pager` uses
 `$PAGER`, or less when it is unset, and `--slow` prints at 1200 characters per
-minute. The two flags are mutually exclusive.
+minute. The two flags are mutually exclusive. The last result list is cached
+under `$XDG_CACHE_HOME/web-search`, so `-r 2` can reopen a previous result.
 
 `--backend obscura` shells out to `obscura fetch` and asks the rendered page for
 its results with `--eval`. DuckDuckGo and Bing are supported; `auto` tries
@@ -75,25 +79,9 @@ web-search -r https://example.com/
 web-search --backend obscura --stealth "site blocked plain clients"
 ```
 
-## Notes
-
-`auto` tries DuckDuckGo, then Brave when `BRAVE_API_KEY` is set, then SearXNG
-when `--searx-url` or `SEARX_URL` is set, then Bing. The obscura backend
-supports DuckDuckGo and Bing. `--limit` is an upper bound: engines decide how
-many results they return, DuckDuckGo usually about 10 and Bing's RSS feed
-sometimes fewer, so `auto` fills from later engines when it can. A SearXNG
-instance or the Brave API is the reliable way to get larger result sets.
-
-Reading a page that Readability cannot parse retries through r.jina.ai, which
-sends the URL to Jina; `--no-reader` keeps the request local. The last result
-list is cached at `$XDG_CACHE_HOME/web-search/last.json` with private
-permissions, which lets `web-search -r 2` reopen a previous result.
-
 ## Config
 
-Optional. Reads `~/.config/web-search/config.toml` if present, or
-`%APPDATA%\web-search\config.toml` on Windows. Flags override the file;
-defaults apply otherwise.
+**Path:** `~/.config/web-search/config.toml`
 
 ```toml
 limit = 5
