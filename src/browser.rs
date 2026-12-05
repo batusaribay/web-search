@@ -341,6 +341,9 @@ fn clean_snippet(text: &str) -> String {
 /// Page text arrives with paragraph breaks but long lines, so re-flow it the
 /// same way the HTTP reader does.
 fn reflow(text: &str, width: usize) -> String {
+    if width == 0 {
+        return text.to_string();
+    }
     let mut lines: Vec<String> = Vec::new();
 
     for line in text.lines() {

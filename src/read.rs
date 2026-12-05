@@ -426,6 +426,9 @@ fn tidy_line(text: &str) -> String {
 
 /// Re-flow prose to the terminal width while keeping indented code lines.
 fn reflow(text: &str, width: usize) -> String {
+    if width == 0 {
+        return text.to_string();
+    }
     let width = width.max(20);
     let mut out: Vec<String> = Vec::new();
     let mut paragraph: Vec<String> = Vec::new();

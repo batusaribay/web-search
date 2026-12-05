@@ -17,6 +17,7 @@ pub struct Config {
     pub searx_url: Option<String>,
     pub timeout: Option<u64>,
     pub locale: Option<String>,
+    pub wrap: Option<bool>,
 }
 
 impl Config {
@@ -139,13 +140,15 @@ mod tests {
 
     #[test]
     fn accepts_valid_defaults() {
-        let config: Config =
-            toml::from_str("limit = 5\nengine = \"bing\"\nbackend = \"http\"\ntimeout = 20")
-                .unwrap();
+        let config: Config = toml::from_str(
+            "limit = 5\nengine = \"bing\"\nbackend = \"http\"\ntimeout = 20\nwrap = false",
+        )
+        .unwrap();
         config.validate().unwrap();
         assert_eq!(config.limit, Some(5));
         assert_eq!(config.engine().unwrap(), Some(Engine::Bing));
         assert_eq!(config.backend().unwrap(), Some(Backend::Http));
+        assert_eq!(config.wrap, Some(false));
     }
 
     #[test]

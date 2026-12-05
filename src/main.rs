@@ -40,6 +40,7 @@ struct Args {
     stealth: bool,
     verbose: bool,
     locale: Locale,
+    no_wrap: bool,
 }
 
 fn usage(code: i32) -> ! {
@@ -67,6 +68,7 @@ Options:
       --no-reader       Do not retry client-side pages through r.jina.ai
       --pager           Page output through $PAGER, or less
       --slow            Print output at 1200 characters per minute
+      --no-wrap         Do not wrap prose to the terminal width
       --speak           Read the --read page aloud with Piper
       --searx-url <URL> SearXNG base URL (no default)
       --backend <NAME>  Fetch backend: http or obscura (default: http)
@@ -154,6 +156,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         stealth: false,
         verbose: false,
         locale,
+        no_wrap: config.wrap == Some(false),
     };
     let mut words = Vec::new();
     let mut searx_url_set = false;
@@ -230,6 +233,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
             "--no-reader" => args.reader_fallback = false,
             "--pager" => args.pager = true,
             "--slow" => args.slow = true,
+            "--no-wrap" => args.no_wrap = true,
             "--speak" => args.speak = true,
             "--searx-url" => {
                 let value = take_value("--searx-url");
@@ -367,6 +371,10 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
 }
 
 impl Args {
+    fn width(&self) -> usize {
+        if self.no_wrap { 0 } else { terminal_width() }
+    }
+
     fn obscura_binary(&self) -> String {
         self.obscura
             .clone()
@@ -420,6 +428,9 @@ fn terminal_width() -> usize {
 }
 
 pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
+    if width == 0 {
+        return vec![text.to_string()];
+    }
     let width = width.max(1);
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -472,7 +483,7 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
     }
 
     let mut out = Vec::new();
-    let width = terminal_width();
+    let width = args.width();
     let number_width = hits.len().max(1).to_string().len();
     let theme = if args.mode.decorated() {
         Theme::from_env()
@@ -640,12 +651,13 @@ fn read_result(args: &Args, options: &Options, target: &str) -> Result<(), Strin
     };
 
     let started = Instant::now();
+    let width = args.width();
     let page = if options.backend == Backend::Obscura {
-        browser::read_page(options, &url, terminal_width())
+        browser::read_page(options, &url, width)
     } else {
         let read_options = read::ReadOptions {
             timeout: args.timeout,
-            width: terminal_width(),
+            width,
             reader_fallback: args.reader_fallback,
         };
         read::read(&url, &read_options)
@@ -817,6 +829,14 @@ mod tests {
     fn the_reader_fallback_can_be_disabled() {
         let args = parse_args_from(vec!["--no-reader".into(), "-r".into(), "1".into()]);
         assert!(!args.reader_fallback);
+    }
+
+    #[test]
+    fn wrapping_can_be_disabled() {
+        let args = parse_args_from(vec!["--no-wrap".into(), "-r".into(), "1".into()]);
+        assert!(args.no_wrap);
+        assert_eq!(args.width(), 0);
+        assert_eq!(wrap("one two three", 0), vec!["one two three".to_string()]);
     }
 
     #[test]

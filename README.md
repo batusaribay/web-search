@@ -23,7 +23,7 @@ one result shape. `auto` tries DuckDuckGo, then Brave when `BRAVE_API_KEY` is
 set, then SearXNG when `--searx-url` or `SEARX_URL` is set, then Bing. `--limit`
 is an upper bound because engines choose their own count. Titles and snippets
 are cleaned and wrapped to the terminal width, using `COLUMNS` when it is set,
-80 otherwise, and never wider than 100.
+80 otherwise, and never wider than 100. `--no-wrap` keeps prose as authored.
 
 `--locale` sets the language and region sent to each engine: Bing `mkt`,
 `setlang`, and `cc`, DuckDuckGo `kl`, SearXNG `language`, and Brave `search_lang`
@@ -58,6 +58,7 @@ Options:
       --no-reader       Do not retry client-side pages through r.jina.ai
       --pager           Page output through $PAGER, or less
       --slow            Print output at 1200 characters per minute
+      --no-wrap         Do not wrap prose to the terminal width
       --speak           Read the --read page aloud with Piper
       --searx-url <URL> SearXNG base URL
       --backend <NAME>  Fetch backend: http or obscura [default: http]
@@ -94,6 +95,9 @@ engine = "auto"
 backend = "http"
 timeout = 15
 locale = "en-US"
+
+# Set to false to keep prose on one line.
+# wrap = false
 
 # searx_url = "https://searx.example.com"
 ```
