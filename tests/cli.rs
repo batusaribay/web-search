@@ -59,6 +59,10 @@ fn rejects_conflicting_output_modes() {
         vec!["--stealth", "rust"],
         vec!["--backend", "obscura", "--engine", "searx", "rust"],
         vec!["--backend", "obscura", "--no-reader", "rust"],
+        vec!["--speak", "rust"],
+        vec!["--speak", "--read", "1", "--pager", "rust"],
+        vec!["--speak", "--read", "1", "--slow", "rust"],
+        vec!["--speak", "--read", "1", "--locale", "tr", "rust"],
     ] {
         let out = web_search(&args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");

@@ -3,7 +3,6 @@ mod cache;
 mod config;
 mod engines;
 mod http;
-mod output;
 mod read;
 mod theme;
 
@@ -32,6 +31,7 @@ struct Args {
     reader_fallback: bool,
     pager: bool,
     slow: bool,
+    speak: bool,
     mode: output::Mode,
     timeout: Duration,
     searx_url: Option<String>,
@@ -67,6 +67,7 @@ Options:
       --no-reader       Do not retry client-side pages through r.jina.ai
       --pager           Page output through $PAGER, or less
       --slow            Print output at 1200 characters per minute
+      --speak           Read the --read page aloud with Piper
       --searx-url <URL> SearXNG base URL (no default)
       --backend <NAME>  Fetch backend: http or obscura (default: http)
       --obscura <PATH>  Obscura binary (default: obscura in PATH)
@@ -144,6 +145,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         reader_fallback: true,
         pager: false,
         slow: false,
+        speak: false,
         mode: output::Mode::Stdout,
         timeout: Duration::from_secs(config.timeout.unwrap_or(DEFAULT_TIMEOUT_SECS)),
         searx_url: config.searx_url,
@@ -228,6 +230,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
             "--no-reader" => args.reader_fallback = false,
             "--pager" => args.pager = true,
             "--slow" => args.slow = true,
+            "--speak" => args.speak = true,
             "--searx-url" => {
                 let value = take_value("--searx-url");
                 if value.trim().is_empty() {
@@ -303,6 +306,20 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
     if args.mode != output::Mode::Stdout && (args.json || args.urls) {
         eprintln!("error: output modes cannot be combined with --json or --urls");
         usage(2);
+    }
+    if args.speak {
+        if args.read.is_none() {
+            eprintln!("error: --speak only works with --read");
+            usage(2);
+        }
+        if args.mode != output::Mode::Stdout {
+            eprintln!("error: --speak cannot be combined with --pager or --slow");
+            usage(2);
+        }
+        if args.locale.language() != "en" {
+            eprintln!("error: --speak only speaks English; use --locale en-US");
+            usage(2);
+        }
     }
     if args.backend == Backend::Obscura {
         if matches!(args.engine, Engine::Searx | Engine::Brave) {
@@ -655,7 +672,17 @@ fn read_result(args: &Args, options: &Options, target: &str) -> Result<(), Strin
     } else {
         Theme::plain()
     };
-    ignore_broken_pipe(print_page(&title, &page.text, theme, args.mode))
+    ignore_broken_pipe(print_page(&title, &page.text, theme, args.mode))?;
+    if args.speak {
+        let mut speech = String::new();
+        if !title.is_empty() {
+            speech.push_str(&title);
+            speech.push_str("\n\n");
+        }
+        speech.push_str(&joined_text(&page.text));
+        speak::say(&speech).map_err(|message| format!("{url}: {message}"))?;
+    }
+    Ok(())
 }
 
 fn is_url(value: &str) -> bool {
@@ -669,6 +696,42 @@ fn ignore_broken_pipe(result: io::Result<()>) -> Result<(), String> {
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         Err(error) => Err(format!("could not write output: {error}")),
     }
+}
+
+/// Pages are reflowed to the terminal width before printing. Joining the lines
+/// inside a paragraph keeps Piper from pausing at every visual break.
+fn joined_text(text: &str) -> String {
+    let mut out = String::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if !current.is_empty() {
+                out.push_str(&current);
+                out.push('\n');
+                current.clear();
+            }
+            out.push('\n');
+        } else if line.starts_with('\t') || line.starts_with("    ") {
+            if !current.is_empty() {
+                out.push_str(&current);
+                out.push('\n');
+                current.clear();
+            }
+            out.push_str(line);
+            out.push('\n');
+        } else {
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(trimmed);
+        }
+    }
+    if !current.is_empty() {
+        out.push_str(&current);
+        out.push('\n');
+    }
+    out
 }
 
 #[cfg(test)]

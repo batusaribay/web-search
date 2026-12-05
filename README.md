@@ -34,8 +34,11 @@ config. The default is `en-US`, which matches the previous behavior.
 `dom_smoothie`. If extraction is too small, it can retry through `r.jina.ai`
 unless `--no-reader` is set. Output goes to stdout by default. `--pager` uses
 `$PAGER`, or less when it is unset, and `--slow` prints at 1200 characters per
-minute. The two flags are mutually exclusive. The last result list is cached
-under `$XDG_CACHE_HOME/web-search`, so `-r 2` can reopen a previous result.
+minute. The two flags are mutually exclusive. With `--read`, `--speak` reads the
+page aloud through a local Piper voice (`en_GB-jenny_dioco-medium` by default);
+it needs an English locale and cannot be combined with `--pager` or `--slow`.
+The last result list is cached under `$XDG_CACHE_HOME/web-search`, so `-r 2` can
+reopen a previous result.
 
 `--backend obscura` shells out to `obscura fetch` and asks the rendered page for
 its results with `--eval`. DuckDuckGo and Bing are supported; `auto` tries
@@ -55,6 +58,7 @@ Options:
       --no-reader       Do not retry client-side pages through r.jina.ai
       --pager           Page output through $PAGER, or less
       --slow            Print output at 1200 characters per minute
+      --speak           Read the --read page aloud with Piper
       --searx-url <URL> SearXNG base URL
       --backend <NAME>  Fetch backend: http or obscura [default: http]
       --obscura <PATH>  Obscura binary (default: obscura in PATH)
@@ -75,13 +79,14 @@ web-search -n 5 --urls "rust 2024 edition"
 web-search --json "who invented unix" | jq -r '.[].url'
 echo "tauri vs egui" | web-search -n 5
 web-search -r 2 rust async book
+web-search -r 2 --speak rust async book
 web-search -r https://example.com/
 web-search --backend obscura --stealth "site blocked plain clients"
 ```
 
 ## Config
 
-**Path:** `~/.config/web-search/config.toml`
+`~/.config/web-search/config.toml`
 
 ```toml
 limit = 5
@@ -96,7 +101,8 @@ locale = "en-US"
 ## Installation
 
 **Requirements:** Rust 1.88+ and `git`. The `obscura` backend additionally needs
-the Obscura binary on `PATH`.
+the Obscura binary on `PATH`. `--speak` needs
+[Piper 1.9+ with an English voice](https://github.com/batusaribay/tools#speech-setup).
 
 ```bash
 cargo install --git https://github.com/batusaribay/web-search.git --locked
