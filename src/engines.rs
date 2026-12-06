@@ -281,11 +281,8 @@ fn search_auto(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
         }
     }
 
-    if !hits.is_empty() {
+    if !hits.is_empty() || answered {
         return Ok(hits);
-    }
-    if answered && failures.is_empty() {
-        return Ok(Vec::new());
     }
     Err(failures.join("; "))
 }
@@ -818,7 +815,9 @@ fn brave(query: &str, options: &Options) -> Result<Vec<Hit>, String> {
     let mut offset = 0;
 
     while hits.len() < options.limit && offset < 10 {
-        let count = (options.limit - hits.len()).min(20);
+        // `offset` is a page index and Brave caps it at 9, so the page size must
+        // stay fixed. Shrinking `count` would re-request an earlier page.
+        let count = options.limit.clamp(1, 20);
         let url = format!(
             "https://api.search.brave.com/res/v1/web/search?q={}&count={count}&offset={offset}&search_lang={}&country={}",
             encode(query),

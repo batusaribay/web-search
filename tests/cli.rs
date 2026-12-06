@@ -54,13 +54,11 @@ fn rejects_conflicting_output_modes() {
     for args in [
         vec!["--json", "--urls", "rust"],
         vec!["--read", "1", "--json", "rust"],
-        vec!["--pager", "--slow", "rust"],
         vec!["--slow", "--json", "rust"],
         vec!["--stealth", "rust"],
         vec!["--backend", "obscura", "--engine", "searx", "rust"],
         vec!["--backend", "obscura", "--no-reader", "rust"],
         vec!["--speak", "rust"],
-        vec!["--speak", "--read", "1", "--pager", "rust"],
         vec!["--speak", "--read", "1", "--slow", "rust"],
         vec!["--speak", "--read", "1", "--locale", "tr", "rust"],
     ] {

@@ -159,21 +159,45 @@ fn reader_allowed(url: &str) -> bool {
                 && !domain.ends_with(".lan")
                 && !domain.ends_with(".home")
         }
-        Some(url::Host::Ipv4(address)) => {
-            !(address.is_private()
-                || address.is_loopback()
-                || address.is_link_local()
-                || address.is_unspecified()
-                || address.is_broadcast())
-        }
-        Some(url::Host::Ipv6(address)) => {
-            !(address.is_loopback()
-                || address.is_unspecified()
-                || address.is_unique_local()
-                || address.is_unicast_link_local())
-        }
+        Some(url::Host::Ipv4(address)) => is_public_v4(address),
+        Some(url::Host::Ipv6(address)) => match address.to_ipv4() {
+            Some(address) => is_public_v4(address),
+            None => {
+                let segments = address.segments();
+                // Globally routable unicast lives in 2000::/3; exclude
+                // documentation, transition, and local ranges inside it.
+                (segments[0] & 0xe000) == 0x2000
+                    && !(address.is_loopback()
+                        || address.is_unspecified()
+                        || address.is_multicast()
+                        || address.is_unique_local()
+                        || address.is_unicast_link_local()
+                        || (segments[0] == 0x2001
+                            && (segments[1] <= 0x01ff || segments[1] == 0x0db8))
+                        || segments[0] == 0x2002)
+            }
+        },
         None => false,
     }
+}
+
+/// Private URLs must never reach the reader proxy. Check the special-purpose
+/// ranges too, including IPv4-mapped IPv6 and carrier-grade NAT.
+fn is_public_v4(address: std::net::Ipv4Addr) -> bool {
+    let octets = address.octets();
+    !(address.is_private()
+        || address.is_loopback()
+        || address.is_link_local()
+        || address.is_broadcast()
+        || address.is_documentation()
+        || address.is_unspecified()
+        || address.is_multicast()
+        || octets[0] == 0
+        || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+        || (octets[0] == 192 && octets[1] == 0 && octets[2] == 0)
+        || (octets[0] == 192 && octets[1] == 88 && octets[2] == 99)
+        || (octets[0] == 198 && matches!(octets[1], 18 | 19))
+        || octets[0] >= 240)
 }
 
 /// The reader proxy renders client-side pages that return an empty shell to
@@ -583,6 +607,10 @@ mod tests {
         assert!(!reader_allowed("http://127.0.0.1/private"));
         assert!(!reader_allowed("http://10.0.0.4/private"));
         assert!(!reader_allowed("http://[::1]/private"));
+        assert!(!reader_allowed("http://[::ffff:127.0.0.1]/private"));
+        assert!(!reader_allowed("http://[::ffff:192.168.1.1]/private"));
+        assert!(!reader_allowed("http://[64:ff9b::127.0.0.1]/private"));
+        assert!(!reader_allowed("http://100.64.0.1/private"));
         assert!(!reader_allowed("http://intranet/private"));
         assert!(!reader_allowed("https://user:password@example.com/private"));
         assert!(!reader_allowed("file:///etc/passwd"));

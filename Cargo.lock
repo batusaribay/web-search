@@ -548,8 +548,8 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "output"
-version = "0.1.1"
-source = "git+https://github.com/batusaribay/tools#66273be14acf5405e5e677881400eee2dfbb5581"
+version = "0.2.0"
+source = "git+https://github.com/batusaribay/tools#07fdf7b9f9c4544267d30c5a383f2889a9e08058"
 
 [[package]]
 name = "parking_lot"
@@ -891,8 +891,8 @@ checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 
 [[package]]
 name = "speak"
-version = "0.1.0"
-source = "git+https://github.com/batusaribay/tools#66273be14acf5405e5e677881400eee2dfbb5581"
+version = "0.1.1"
+source = "git+https://github.com/batusaribay/tools#07fdf7b9f9c4544267d30c5a383f2889a9e08058"
 dependencies = [
  "ctrlc",
  "nix",
@@ -988,6 +988,11 @@ dependencies = [
  "rustix",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "theme"
+version = "0.1.0"
+source = "git+https://github.com/batusaribay/tools#07fdf7b9f9c4544267d30c5a383f2889a9e08058"
 
 [[package]]
 name = "thiserror"
@@ -1133,7 +1138,7 @@ checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
 name = "web-search"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "dom_smoothie",
  "output",
@@ -1143,6 +1148,7 @@ dependencies = [
  "serde_json",
  "speak",
  "terminal_size",
+ "theme",
  "toml",
  "ureq",
  "url",

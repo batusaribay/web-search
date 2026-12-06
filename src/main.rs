@@ -4,7 +4,6 @@ mod config;
 mod engines;
 mod http;
 mod read;
-mod theme;
 
 use std::env;
 use std::io::{self, IsTerminal, Read, Write};
@@ -29,7 +28,7 @@ struct Args {
     urls: bool,
     read: Option<String>,
     reader_fallback: bool,
-    pager: bool,
+    no_pager: bool,
     slow: bool,
     speak: bool,
     mode: output::Mode,
@@ -66,7 +65,7 @@ Options:
   -e, --engine <NAME>   Search engine: {names}
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
-      --pager           Page output through $PAGER, or less
+      --no-pager        Print to stdout instead of the pager
       --slow            Print output at 1200 characters per minute
       --no-wrap         Do not wrap prose to the terminal width
       --speak           Read the --read page aloud with Piper
@@ -107,7 +106,16 @@ fn fatal(message: &str) -> ! {
 }
 
 fn parse_args() -> Args {
-    let arguments: Vec<String> = env::args().skip(1).collect();
+    let mut arguments = Vec::new();
+    for argument in env::args_os().skip(1) {
+        match argument.into_string() {
+            Ok(text) => arguments.push(text),
+            Err(_) => {
+                eprintln!("error: arguments must be valid UTF-8");
+                process::exit(2);
+            }
+        }
+    }
     if arguments.is_empty() && io::stdin().is_terminal() {
         usage(0);
     }
@@ -145,7 +153,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         urls: false,
         read: None,
         reader_fallback: true,
-        pager: false,
+        no_pager: false,
         slow: false,
         speak: false,
         mode: output::Mode::Stdout,
@@ -231,7 +239,7 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
                 args.read = Some(value);
             }
             "--no-reader" => args.reader_fallback = false,
-            "--pager" => args.pager = true,
+            "--no-pager" => args.no_pager = true,
             "--slow" => args.slow = true,
             "--no-wrap" => args.no_wrap = true,
             "--speak" => args.speak = true,
@@ -299,15 +307,9 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
         eprintln!("error: --read cannot be combined with --json or --urls");
         usage(2);
     }
-    args.mode = output::Mode::resolve(args.pager, args.slow).unwrap_or_else(|error| {
-        eprintln!("error: {error}");
-        usage(2);
-    });
-    if let Err(error) = output::require_terminal(args.mode) {
-        eprintln!("error: {error}");
-        usage(2);
-    }
-    if args.mode != output::Mode::Stdout && (args.json || args.urls) {
+    // Speaking a page that a pager holds hostage helps nobody.
+    args.mode = output::Mode::resolve(args.no_pager || args.speak, args.slow);
+    if args.slow && (args.json || args.urls) {
         eprintln!("error: output modes cannot be combined with --json or --urls");
         usage(2);
     }
@@ -316,8 +318,8 @@ fn parse_args_from(arguments: Vec<String>) -> Args {
             eprintln!("error: --speak only works with --read");
             usage(2);
         }
-        if args.mode != output::Mode::Stdout {
-            eprintln!("error: --speak cannot be combined with --pager or --slow");
+        if args.slow {
+            eprintln!("error: --speak cannot be combined with --slow");
             usage(2);
         }
         if args.locale.language() != "en" {
@@ -486,7 +488,7 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
     let width = args.width();
     let number_width = hits.len().max(1).to_string().len();
     let theme = if args.mode.decorated() {
-        Theme::from_env()
+        Theme::auto()
     } else {
         Theme::plain()
     };
@@ -680,7 +682,7 @@ fn read_result(args: &Args, options: &Options, target: &str) -> Result<(), Strin
     };
 
     let theme = if args.mode.decorated() {
-        Theme::from_env()
+        Theme::auto()
     } else {
         Theme::plain()
     };
@@ -840,7 +842,7 @@ mod tests {
     }
 
     #[test]
-    fn output_modes_conflict() {
+    fn output_modes_resolve() {
         let args = parse_args_from(vec!["-r".into(), "1".into()]);
         assert_eq!(args.mode, output::Mode::Stdout);
 

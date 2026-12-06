@@ -32,11 +32,12 @@ config. The default is `en-US`, which matches the previous behavior.
 
 `--read` fetches the selected page once and extracts article text with
 `dom_smoothie`. If extraction is too small, it can retry through `r.jina.ai`
-unless `--no-reader` is set. Output goes to stdout by default. `--pager` uses
-`$PAGER`, or less when it is unset, and `--slow` prints at 1200 characters per
-minute. The two flags are mutually exclusive. With `--read`, `--speak` reads the
-page aloud through a local Piper voice (`en_GB-jenny_dioco-medium` by default);
-it needs an English locale and cannot be combined with `--pager` or `--slow`.
+unless `--no-reader` is set. Output goes to stdout by default. On a terminal it
+opens in `$PAGER`, or less when it is unset; `--no-pager` keeps stdout plain,
+and `NO_PAGER` disables paging for a session. `--slow` prints at 1200
+characters per minute. With `--read`, `--speak` reads the page aloud through a
+local Piper voice (`en_GB-jenny_dioco-medium` by default); it needs an English
+locale and cannot be combined with `--slow`.
 The last result list is cached under `$XDG_CACHE_HOME/web-search`, so `-r 2` can
 reopen a previous result.
 
@@ -56,7 +57,7 @@ Options:
   -e, --engine <NAME>   Search engine: auto, bing, ddg, searx, brave
   -r, --read <N|URL>    Print result n, or the URL, as plain text
       --no-reader       Do not retry client-side pages through r.jina.ai
-      --pager           Page output through $PAGER, or less
+      --no-pager        Print to stdout instead of the pager
       --slow            Print output at 1200 characters per minute
       --no-wrap         Do not wrap prose to the terminal width
       --speak           Read the --read page aloud with Piper
