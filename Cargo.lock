@@ -548,8 +548,8 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "output"
-version = "0.1.0"
-source = "git+https://github.com/batusaribay/tools#71245acce99d210febfca28f979f1e87eb38a573"
+version = "0.1.1"
+source = "git+https://github.com/batusaribay/tools#66273be14acf5405e5e677881400eee2dfbb5581"
 
 [[package]]
 name = "parking_lot"
@@ -892,7 +892,7 @@ checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 [[package]]
 name = "speak"
 version = "0.1.0"
-source = "git+https://github.com/batusaribay/tools#71245acce99d210febfca28f979f1e87eb38a573"
+source = "git+https://github.com/batusaribay/tools#66273be14acf5405e5e677881400eee2dfbb5581"
 dependencies = [
  "ctrlc",
  "nix",
