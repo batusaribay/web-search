@@ -1138,7 +1138,7 @@ checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
 name = "web-search"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "dom_smoothie",
  "output",
@@ -1150,6 +1150,7 @@ dependencies = [
  "terminal_size",
  "theme",
  "toml",
+ "unicode-width",
  "ureq",
  "url",
 ]

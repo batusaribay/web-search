@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use engines::{Backend, Engine, Hit, Locale, Options};
 use serde_json::json;
 use theme::{Role, Theme};
+use unicode_width::UnicodeWidthStr;
 
 const DEFAULT_LIMIT: usize = 5;
 const MAX_LIMIT: usize = 50;
@@ -431,21 +432,30 @@ fn terminal_width() -> usize {
 
 pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     if width == 0 {
-        return vec![text.to_string()];
+        return if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![text.to_string()]
+        };
     }
     let width = width.max(1);
     let mut lines = Vec::new();
     let mut line = String::new();
+    let mut line_width = 0;
 
     for word in text.split_whitespace() {
+        let word_width = word.width();
         if line.is_empty() {
             line.push_str(word);
-        } else if line.chars().count() + 1 + word.chars().count() <= width {
+            line_width = word_width;
+        } else if line_width + 1 + word_width <= width {
             line.push(' ');
             line.push_str(word);
+            line_width += 1 + word_width;
         } else {
             lines.push(std::mem::take(&mut line));
             line.push_str(word);
+            line_width = word_width;
         }
     }
 
@@ -454,6 +464,17 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     }
 
     lines
+}
+
+/// The number is printed as `1.` followed by a space, so the title starts
+/// `number_width + 2` columns in. With wrapping disabled (width 0), the title
+/// must stay on one line instead of falling back to the one-column minimum.
+fn title_width(width: usize, number_width: usize) -> usize {
+    if width == 0 {
+        0
+    } else {
+        width.saturating_sub(number_width + 2).max(1)
+    }
 }
 
 fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
@@ -499,7 +520,8 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
         }
 
         let number = format!("{:>number_width$}.", index + 1);
-        let title_width = width.saturating_sub(number_width + 1).max(1);
+        let indent = " ".repeat(number_width + 2);
+        let title_width = title_width(width, number_width);
         for (line_index, line) in wrap(&sanitize(&hit.title), title_width).iter().enumerate() {
             if line_index == 0 {
                 writeln!(
@@ -509,18 +531,20 @@ fn print_results(hits: &[Hit], args: &Args) -> io::Result<()> {
                     theme.paint(Role::Heading, line)
                 )?;
             } else {
-                writeln!(
-                    out,
-                    "{}{}",
-                    " ".repeat(number_width + 1),
-                    theme.paint(Role::Heading, line)
-                )?;
+                writeln!(out, "{indent}{}", theme.paint(Role::Heading, line))?;
             }
         }
-        writeln!(out, "   {}", theme.paint(Role::Muted, &sanitize(&hit.url)))?;
+        writeln!(
+            out,
+            "{indent}{}",
+            theme.paint(Role::Muted, &sanitize(&hit.url))
+        )?;
 
-        for line in wrap(&sanitize(&hit.snippet), width.saturating_sub(3)) {
-            writeln!(out, "   {line}")?;
+        for line in wrap(
+            &sanitize(&hit.snippet),
+            width.saturating_sub(number_width + 2),
+        ) {
+            writeln!(out, "{indent}{line}")?;
         }
     }
 
@@ -862,5 +886,24 @@ mod tests {
             vec!["one two", "three", "four"]
         );
         assert_eq!(wrap("", 80), Vec::<String>::new());
+        assert_eq!(wrap("", 0), Vec::<String>::new());
+        assert_eq!(wrap("one two", 0), vec!["one two"]);
+    }
+
+    #[test]
+    fn wrapping_counts_display_columns_not_characters() {
+        // Seven characters, but 13 terminal columns.
+        assert_eq!(wrap("日本語 テスト", 7), vec!["日本語", "テスト"]);
+        assert_eq!(wrap("你好 世界", 5), vec!["你好", "世界"]);
+        assert_eq!(wrap("你好 世界", 9), vec!["你好 世界"]);
+    }
+
+    #[test]
+    fn no_wrap_keeps_the_title_on_one_line() {
+        assert_eq!(title_width(0, 1), 0);
+        assert_eq!(title_width(0, 2), 0);
+        assert_eq!(title_width(80, 1), 77);
+        assert_eq!(title_width(80, 2), 76);
+        assert_eq!(title_width(2, 4), 1);
     }
 }

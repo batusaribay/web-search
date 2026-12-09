@@ -22,8 +22,9 @@ DuckDuckGo HTML, Bing RSS, SearXNG JSON, and the Brave API are normalized into
 one result shape. `auto` tries DuckDuckGo, then Brave when `BRAVE_API_KEY` is
 set, then SearXNG when `--searx-url` or `SEARX_URL` is set, then Bing. `--limit`
 is an upper bound because engines choose their own count. Titles and snippets
-are cleaned and wrapped to the terminal width, using `COLUMNS` when it is set,
-80 otherwise, and never wider than 100. `--no-wrap` keeps prose as authored.
+are cleaned and wrapped to the terminal width, falling back to `COLUMNS` and
+then 80, and kept between 40 and 100 columns. `--no-wrap` keeps prose as
+authored.
 
 `--locale` sets the language and region sent to each engine: Bing `mkt`,
 `setlang`, and `cc`, DuckDuckGo `kl`, SearXNG `language`, and Brave `search_lang`

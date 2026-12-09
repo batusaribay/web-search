@@ -366,7 +366,7 @@ impl Renderer {
             lines: Vec::new(),
             current: String::new(),
             prefix: String::new(),
-            width: width.max(20),
+            width: if width == 0 { 0 } else { width.max(20) },
             list_depth: 0,
         }
     }
@@ -658,6 +658,16 @@ mod tests {
         let mut renderer = Renderer::new(20);
         renderer.add_text("one two three four five");
         assert_eq!(renderer.finish(), "one two three four\nfive");
+    }
+
+    #[test]
+    fn a_zero_width_keeps_extracted_text_on_one_line() {
+        let mut renderer = Renderer::new(0);
+        renderer.add_text("one two three four five six seven eight nine ten");
+        assert_eq!(
+            renderer.finish(),
+            "one two three four five six seven eight nine ten"
+        );
     }
 
     #[test]
