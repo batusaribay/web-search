@@ -87,7 +87,7 @@ fn save_to(path: &Path, query: &str, hits: &[Hit]) -> Option<()> {
     }
     #[cfg(windows)]
     if path.exists() {
-        let _ = fs::remove_file(path).ok()?;
+        let _ = fs::remove_file(path);
     }
     if fs::rename(&temporary, path).is_err() {
         let _ = fs::remove_file(&temporary);
